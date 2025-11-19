@@ -50,7 +50,7 @@ SELECT
 	, CASE
 		WHEN product_qty_type = 'unit' THEN 'unit'
 		ELSE 'bulk'
-	 END as product_qty_type
+	 END as prod_qty_type_condensed
 FROM product;
 
 
