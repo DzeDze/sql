@@ -90,11 +90,25 @@ Remove any trailing or leading whitespaces. Don't just use a case statement for 
 | Habanero Peppers - Organic | Organic     |
 
 Hint: you might need to use INSTR(product_name,'-') to find the hyphens. INSTR will help split the column. */
-
+SELECT
+	product_name
+	, NULLIF(
+		TRIM(SUBSTR(product_name, INSTR(product_name, '-') + 1))
+		, product_name
+	) AS description
+FROM product;
 
 
 /* 2. Filter the query to show any product_size value that contain a number with REGEXP. */
-
+SELECT 
+	product_name
+	, NULLIF(
+		TRIM(SUBSTR(product_name, INSTR(product_name, '-') + 1))
+		, product_name
+	 ) as description
+	 , product_size
+FROM product
+WHERE product_size REGEXP '[0-9]' ;
 
 
 -- UNION
@@ -106,9 +120,38 @@ HINT: There are a possibly a few ways to do this query, but if you're struggling
 "best day" and "worst day"; 
 3) Query the second temp table twice, once for the best day, once for the worst day, 
 with a UNION binding them. */
+WITH total_sales AS (
+	SELECT 
+		market_date,
+		SUM(quantity * cost_to_customer_per_qty) AS total_sales
+	FROM customer_purchases
+	GROUP BY market_date
+),
 
+ranked_sales AS (
+	SELECT
+		market_date
+		, total_sales
+		, RANK() OVER(
+				ORDER BY total_sales DESC
+			) AS sales_rank_desc
+		, RANK() OVER(
+				ORDER BY total_sales ASC
+			) AS sales_rank_asc
+		FROM total_sales
+)
 
-
+SELECT
+	market_date
+	, total_sales
+FROM ranked_sales
+WHERE sales_rank_desc = 1
+UNION
+SELECT
+	market_date
+	, total_sales
+FROM ranked_sales
+WHERE sales_rank_asc = 1;
 
 /* SECTION 3 */
 
