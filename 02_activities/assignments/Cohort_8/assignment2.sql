@@ -166,6 +166,56 @@ Think a bit about the row counts: how many distinct vendors, product names are t
 How many customers are there (y). 
 Before your final group by you should have the product of those two queries (x*y).  */
 
+/*
+	This is a hypothetical scenario where we predict the following:
+	
+		"If every vendor sold each of their products five times to every customer, how much money would each vendor make per product?"
+		
+	At first, I considered using `cost_to_customer_per_qty` from the `customer_purchases` table to calculate revenue. 
+	But that field represents the actual sale price charged to specific customers, 
+	which means the same product can have many different `cost_to_customer_per_qty values`. 
+	If we use that, we’d end up with multiple revenue results for the same (vendor_id, product_id), 
+	which doesn’t satisfy the requirement:
+	
+		“How much money would each vendor make per product?”
+		
+	So instead, I looked at the `vendor_inventory` table, which includes an `original_price` field. 
+	This value represents the vendor’s base price for the product, and it stays consistent. 
+	That makes it the correct field for calculating revenue in our hypothetical scenario.
+	
+	It also makes logical sense:
+	
+	When we’re predicting revenue (not using real past sales), 
+	we should rely on the standardized product information we already have — like `original_price` — 
+	rather than values observed only after actual customer purchases occurred.
+*/
+WITH vendor_products AS (
+	SELECT DISTINCT
+		v.vendor_id
+		, v.vendor_name
+		, p.product_id
+		, p.product_name
+		, vi.original_price
+	FROM vendor_inventory vi
+	LEFT JOIN vendor v
+	ON vi.vendor_id = v.vendor_id
+	LEFT JOIN product p
+	ON vi.product_id = p.product_id
+),
+
+customers AS (
+	SELECT 
+		DISTINCT customer_id
+	FROM customer_purchases
+)
+
+SELECT 
+	vendor_name
+	, product_name
+	, SUM(5 * original_price) AS total_revenue
+FROM vendor_products vp
+CROSS JOIN customers c
+GROUP BY vendor_name, product_name;
 
 
 -- INSERT
