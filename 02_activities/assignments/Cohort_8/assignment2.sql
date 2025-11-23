@@ -35,19 +35,49 @@ You can either display all rows in the customer_purchases table, with the counte
 each new market date for each customer, or select only the unique market dates per customer 
 (without purchase details) and number those visits. 
 HINT: One of these approaches uses ROW_NUMBER() and one uses DENSE_RANK(). */
-
+SELECT 
+	*
+	, ROW_NUMBER() OVER(
+			PARTITION BY customer_id 
+			ORDER BY market_date
+		) AS num_visit
+FROM customer_purchases;
 
 
 /* 2. Reverse the numbering of the query from a part so each customer’s most recent visit is labeled 1, 
 then write another query that uses this one as a subquery (or temp table) and filters the results to 
 only the customer’s most recent visit. */
+WITH ranked_visit AS (
+	SELECT 
+	*
+	, ROW_NUMBER() OVER(
+			PARTITION BY customer_id 
+			ORDER BY market_date DESC
+		) AS num_visit
+	FROM customer_purchases
+)
+
+SELECT
+	customer_id
+	, product_id
+	, vendor_id
+	, quantity
+	, cost_to_customer_per_qty
+	, transaction_time
+	, market_date as most_recent_visit
+FROM ranked_visit
+WHERE num_visit = 1;
 
 
 
 /* 3. Using a COUNT() window function, include a value along with each row of the 
 customer_purchases table that indicates how many different times that customer has purchased that product_id. */
-
-
+SELECT 
+	*
+	, COUNT(*) OVER(
+		PARTITION BY customer_id, product_id
+	) AS purchased_count
+FROM customer_purchases;
 
 -- String manipulations
 /* 1. Some product names in the product table have descriptions like "Jar" or "Organic". 
