@@ -20,7 +20,9 @@ nulls, and 'unit' for the second column with nulls.
 The `||` values concatenate the columns into strings. 
 Edit the appropriate columns -- you're making two edits -- and the NULL rows will be fixed. 
 All the other rows will remain the same. */
-
+SELECT 
+product_name || ', ' || COALESCE(product_size, '')|| ' (' || COALESCE(product_qty_type, 'unit') || ')'
+FROM product;
 
 
 
@@ -33,19 +35,49 @@ You can either display all rows in the customer_purchases table, with the counte
 each new market date for each customer, or select only the unique market dates per customer 
 (without purchase details) and number those visits. 
 HINT: One of these approaches uses ROW_NUMBER() and one uses DENSE_RANK(). */
-
+SELECT 
+	*
+	, ROW_NUMBER() OVER(
+			PARTITION BY customer_id 
+			ORDER BY market_date
+		) AS num_visit
+FROM customer_purchases;
 
 
 /* 2. Reverse the numbering of the query from a part so each customer’s most recent visit is labeled 1, 
 then write another query that uses this one as a subquery (or temp table) and filters the results to 
 only the customer’s most recent visit. */
+WITH ranked_visit AS (
+	SELECT 
+	*
+	, ROW_NUMBER() OVER(
+			PARTITION BY customer_id 
+			ORDER BY market_date DESC
+		) AS num_visit
+	FROM customer_purchases
+)
+
+SELECT
+	customer_id
+	, product_id
+	, vendor_id
+	, quantity
+	, cost_to_customer_per_qty
+	, transaction_time
+	, market_date as most_recent_visit
+FROM ranked_visit
+WHERE num_visit = 1;
 
 
 
 /* 3. Using a COUNT() window function, include a value along with each row of the 
 customer_purchases table that indicates how many different times that customer has purchased that product_id. */
-
-
+SELECT 
+	*
+	, COUNT(*) OVER(
+		PARTITION BY customer_id, product_id
+	) AS purchased_count
+FROM customer_purchases;
 
 -- String manipulations
 /* 1. Some product names in the product table have descriptions like "Jar" or "Organic". 
@@ -58,11 +90,25 @@ Remove any trailing or leading whitespaces. Don't just use a case statement for 
 | Habanero Peppers - Organic | Organic     |
 
 Hint: you might need to use INSTR(product_name,'-') to find the hyphens. INSTR will help split the column. */
-
+SELECT
+	product_name
+	, NULLIF(
+		TRIM(SUBSTR(product_name, INSTR(product_name, '-') + 1))
+		, product_name
+	) AS description
+FROM product;
 
 
 /* 2. Filter the query to show any product_size value that contain a number with REGEXP. */
-
+SELECT 
+	product_name
+	, NULLIF(
+		TRIM(SUBSTR(product_name, INSTR(product_name, '-') + 1))
+		, product_name
+	 ) as description
+	 , product_size
+FROM product
+WHERE product_size REGEXP '[0-9]' ;
 
 
 -- UNION
@@ -74,9 +120,38 @@ HINT: There are a possibly a few ways to do this query, but if you're struggling
 "best day" and "worst day"; 
 3) Query the second temp table twice, once for the best day, once for the worst day, 
 with a UNION binding them. */
+WITH total_sales AS (
+	SELECT 
+		market_date,
+		SUM(quantity * cost_to_customer_per_qty) AS total_sales
+	FROM customer_purchases
+	GROUP BY market_date
+),
 
+ranked_sales AS (
+	SELECT
+		market_date
+		, total_sales
+		, RANK() OVER(
+				ORDER BY total_sales DESC
+			) AS sales_rank_desc
+		, RANK() OVER(
+				ORDER BY total_sales ASC
+			) AS sales_rank_asc
+		FROM total_sales
+)
 
-
+SELECT
+	market_date
+	, total_sales
+FROM ranked_sales
+WHERE sales_rank_desc = 1
+UNION
+SELECT
+	market_date
+	, total_sales
+FROM ranked_sales
+WHERE sales_rank_asc = 1;
 
 /* SECTION 3 */
 
@@ -91,6 +166,56 @@ Think a bit about the row counts: how many distinct vendors, product names are t
 How many customers are there (y). 
 Before your final group by you should have the product of those two queries (x*y).  */
 
+/*
+	This is a hypothetical scenario where we predict the following:
+	
+		"If every vendor sold each of their products five times to every customer, how much money would each vendor make per product?"
+		
+	At first, I considered using `cost_to_customer_per_qty` from the `customer_purchases` table to calculate revenue. 
+	But that field represents the actual sale price charged to specific customers, 
+	which means the same product can have many different `cost_to_customer_per_qty values`. 
+	If we use that, we’d end up with multiple revenue results for the same (vendor_id, product_id), 
+	which doesn’t satisfy the requirement:
+	
+		“How much money would each vendor make per product?”
+		
+	So instead, I looked at the `vendor_inventory` table, which includes an `original_price` field. 
+	This value represents the vendor’s base price for the product, and it stays consistent. 
+	That makes it the correct field for calculating revenue in our hypothetical scenario.
+	
+	It also makes logical sense:
+	
+	When we’re predicting revenue (not using real past sales), 
+	we should rely on the standardized product information we already have — like `original_price` — 
+	rather than values observed only after actual customer purchases occurred.
+*/
+WITH vendor_products AS (
+	SELECT DISTINCT
+		v.vendor_id
+		, v.vendor_name
+		, p.product_id
+		, p.product_name
+		, vi.original_price
+	FROM vendor_inventory vi
+	LEFT JOIN vendor v
+	ON vi.vendor_id = v.vendor_id
+	LEFT JOIN product p
+	ON vi.product_id = p.product_id
+),
+
+customers AS (
+	SELECT 
+		DISTINCT customer_id
+	FROM customer_purchases
+)
+
+SELECT 
+	vendor_name
+	, product_name
+	, SUM(5 * original_price) AS total_revenue
+FROM vendor_products vp
+CROSS JOIN customers c
+GROUP BY vendor_name, product_name;
 
 
 -- INSERT
@@ -98,20 +223,26 @@ Before your final group by you should have the product of those two queries (x*y
 This table will contain only products where the `product_qty_type = 'unit'`. 
 It should use all of the columns from the product table, as well as a new column for the `CURRENT_TIMESTAMP`.  
 Name the timestamp column `snapshot_timestamp`. */
-
-
+DROP TABLE IF EXISTS product_units;
+CREATE TABLE product_units
+AS
+SELECT 
+	*
+	, CURRENT_TIMESTAMP AS snapshot_timestamp
+FROM product
+WHERE product_qty_type = 'unit';
 
 /*2. Using `INSERT`, add a new row to the product_units table (with an updated timestamp). 
 This can be any product you desire (e.g. add another record for Apple Pie). */
-
-
+INSERT INTO product_units
+VALUES(25, 'Apple Pie', "8''", 3, 'unit', CURRENT_TIMESTAMP);
 
 -- DELETE
 /* 1. Delete the older record for the whatever product you added. 
 
 HINT: If you don't specify a WHERE clause, you are going to have a bad time.*/
-
-
+DELETE FROM product_units
+WHERE product_id = 25;
 
 -- UPDATE
 /* 1.We want to add the current_quantity to the product_units table. 
@@ -129,7 +260,38 @@ Third, SET current_quantity = (...your select statement...), remembering that WH
 Finally, make sure you have a WHERE statement to update the right row, 
 	you'll need to use product_units.product_id to refer to the correct row within the product_units table. 
 When you have all of these components, you can run the update statement. */
+ALTER TABLE product_units
+ADD current_quantity INT;
+ 
+ WITH product_quantity AS (
+	 SELECT
+		vi.market_date
+		, p.product_id
+		, COALESCE(vi.quantity, 0) as quantity
+	 FROM product p
+	 LEFT JOIN vendor_inventory vi
+	 ON p.product_id = vi.product_id
+ ),
+ 
+ last_quantity AS (
+	SELECT
+		pq1.market_date,
+		pq1.product_id,
+		pq1.quantity
+	FROM product_quantity pq1
+	WHERE market_date IS (
+		SELECT MAX(market_date)
+		FROM product_quantity pq2
+		WHERE pq1.product_id = pq2.product_id
+	)
+)
 
+UPDATE product_units
+SET current_quantity = (
+	SELECT quantity 
+	FROM last_quantity
+	WHERE product_units.product_id = last_quantity.product_id
+);
 
-
+SELECT * FROM product_units;
 
